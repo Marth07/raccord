@@ -6,7 +6,8 @@ import { ecrireCatalogue, enParallele, pause } from './commun.mjs';
 // Le jeton est lu dans le .env du jeu, quel que soit le dossier d'où on lance la commande.
 const fichierEnv = fileURLToPath(new URL('../.env', import.meta.url));
 try { process.loadEnvFile(fichierEnv); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-const jeton = process.env.TMDB_TOKEN?.trim();
+// Un copier-coller dans un terminal peut glisser des caractères invisibles : on les retire.
+const jeton = process.env.TMDB_TOKEN?.replace(/[^\x21-\x7e]/g, '');
 if (!jeton) {
   console.error(`Il manque ton jeton TMDB. Colle ton « jeton d’accès en lecture » après TMDB_TOKEN= dans ce fichier :\n  ${fichierEnv}`);
   process.exit(1);
@@ -28,7 +29,7 @@ async function tmdb(chemin, parametres = {}) {
       if (rep.status === 404) return null;
       souci = `HTTP ${rep.status}`;
       if (rep.status === 429) await pause(1000 * Number(rep.headers.get('retry-after') ?? 2));
-    } catch (e) { souci = e.message; }
+    } catch (e) { souci = e.cause?.message ?? e.message; }
     if (essai === 5) throw new Error(`TMDB ne répond pas (${souci})`);
     await pause(500 * essai);
   }

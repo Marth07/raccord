@@ -56,6 +56,7 @@ nav a[aria-current] { border-color: var(--rouge); }
 
 main { flex: 1; width: 100%; max-width: 76rem; margin: 0 auto; padding: 1rem clamp(1rem, 4vw, 3rem) 3rem; }
 footer { color: var(--doux); font-size: .9rem; }
+.tmdb img { height: .8rem; width: auto; margin-right: .6rem; vertical-align: -.05rem; }
 .annonce { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* Boutons */

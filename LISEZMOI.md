@@ -14,6 +14,7 @@ Relie deux films en passant par les gens qui y ont travaillé. Parties illimité
 
 Le catalogue TMDB remplace celui de Wikidata. Pour revenir en arrière : `node outils/import-wikidata.mjs`.
 Changer de catalogue change aussi les duos du jour. L’usage commercial de TMDB (pub comprise) demande leur accord.
+TMDB interdit de garder ses données plus de 6 mois : relance l’import et republie avant.
 
 ## Fichiers
 

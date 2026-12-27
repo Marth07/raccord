@@ -525,9 +525,16 @@
     window.scrollTo({ top: 0 });
   }
 
-  document.getElementById('credits').append(globalThis.CATALOGUE.source === 'tmdb'
-    ? 'Ce produit utilise l’API TMDB, mais n’est ni approuvé ni certifié par TMDB.'
-    : 'Films et génériques : Wikidata, domaine public (CC0).',
+  // Logo et phrase exigés par TMDB : https://developer.themoviedb.org/docs/faq
+  const mentionTmdb = () => [
+    h('a', { href: 'https://www.themoviedb.org', class: 'tmdb' },
+      h('img', { src: 'https://www.themoviedb.org/assets/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg', alt: 'TMDB' })),
+    h('span', { lang: 'en' }, 'This product uses the TMDB API but is not endorsed or certified by TMDB.'),
+    ' Films, affiches et photos : TMDB.',
+  ];
+  document.getElementById('credits').append(...(globalThis.CATALOGUE.source === 'tmdb'
+    ? mentionTmdb()
+    : ['Films et génériques : Wikidata, domaine public (CC0).']),
   ` ${g.nbFilms.toLocaleString('fr-FR')} films, ${(g.voisins.length - g.nbFilms).toLocaleString('fr-FR')} personnes.`);
 
   window.addEventListener('hashchange', afficher);
