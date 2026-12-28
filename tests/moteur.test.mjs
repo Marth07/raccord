@@ -115,6 +115,12 @@ test('catalogue : indices valides, aucune personne en impasse', () => {
   }
 });
 
+test('un acteur connu garde les films où il arrive loin au générique', { skip: vrai.catalogue.source !== 'tmdb' }, () => {
+  const [pratt, infinityWar, endgame] = ['p73457', 'f299536', 'f299534'].map((id) => vrai.parId.get(id));
+  assert.equal(M.infos(vrai, pratt).nom, 'Chris Pratt');
+  assert.ok(vrai.voisins[pratt].includes(infinityWar) && vrai.voisins[pratt].includes(endgame));
+});
+
 for (const niveau of Object.keys(M.NIVEAUX)) {
   for (const contrainte of [false, true]) {
     test(`tirage ${niveau}${contrainte ? ' avec contrainte' : ''} : 40 duos jouables et optimaux`, () => {

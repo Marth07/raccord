@@ -13,7 +13,7 @@ if (!jeton) {
   process.exit(1);
 }
 const voulu = Math.min(Number(process.argv[2] ?? 5000) || 5000, 10_000);
-const DISTRIBUTION_MAX = 25;
+const TETES_AFFICHE = 25;
 const METIERS = { Director: 1, Writer: 2, Screenplay: 2, 'Original Music Composer': 3 };
 const DOCUMENTAIRE = 99;
 
@@ -44,6 +44,9 @@ console.log(`${ids.length} films repérés, lecture des génériques…`);
 
 const personnes = new Map();
 const credits = [];
+// Une tête d'affiche d'un seul film garde toute sa filmographie, même les films où son nom arrive loin au
+// générique (Chris Pratt dans Avengers : Endgame). Les autres sont des figurants.
+const connus = new Set();
 const fiches = await enParallele(ids, 12, async (id, i) => {
   if (i && i % 1000 === 0) console.log(`  ${i} / ${ids.length}`);
   const f = await tmdb(`movie/${id}`, { append_to_response: 'credits' });
@@ -52,12 +55,17 @@ const fiches = await enParallele(ids, 12, async (id, i) => {
     personnes.set(p.id, { id: p.id, nom: p.name, image: p.profile_path, renom: p.popularity ?? 0 });
     credits.push({ film: id, personne: p.id, role });
   };
-  for (const a of f.credits.cast.slice(0, DISTRIBUTION_MAX)) {
-    if (/\b(self|lui-même|elle-même|archive)\b/i.test(a.character ?? '')) continue;
+  f.credits.cast.forEach((a, rang) => {
+    if (/\b(self|lui-même|elle-même|archive)\b/i.test(a.character ?? '')) return;
+    if (rang < TETES_AFFICHE) connus.add(a.id);
     ajouter(a, /\((voice|voix)\)/i.test(a.character ?? '') ? 4 : 0);
+  });
+  for (const m of f.credits.crew) {
+    if (!Object.hasOwn(METIERS, m.job)) continue;
+    connus.add(m.id);
+    ajouter(m, METIERS[m.job]);
   }
-  for (const m of f.credits.crew) if (m.job in METIERS) ajouter(m, METIERS[m.job]);
   return { id, titre: f.title, annee: Number(f.release_date.slice(0, 4)), image: f.poster_path, renom: f.vote_count };
 });
 
-await ecrireCatalogue({ source: 'tmdb', films: fiches.filter(Boolean), personnes: [...personnes.values()], credits });
+await ecrireCatalogue({ source: 'tmdb', films: fiches.filter(Boolean), personnes: [...personnes.values()], credits: credits.filter((c) => connus.has(c.personne)) });
