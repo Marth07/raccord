@@ -28,16 +28,42 @@ test('BFS : distances, nombre de routes et nœud isolé', () => {
 });
 
 test('les contraintes ferment les bons passages', () => {
-  assert.equal(M.explorer(g, A, { type: 'sans', noeud: n('x') }).routes[C], 1);
-  assert.equal(M.explorer(g, A, { type: 'avant', annee: 2000 }).dist[B], -1);
-  assert.equal(M.explorer(g, A, { type: 'depuis', annee: 1990 }).dist[D], -1);
+  const vers = (c) => M.explorer(g, A, c);
+  assert.equal(vers({ type: 'sans', noeuds: [n('x')] }).routes[C], 1);
+  assert.equal(vers({ type: 'sans', noeuds: [n('x'), n('z')] }).dist[C], -1);
+  assert.equal(vers({ type: 'sans', noeuds: [B] }).routes[C], 1);
+  assert.equal(vers({ type: 'annees', de: null, a: 1999 }).dist[B], -1);
+  assert.equal(vers({ type: 'annees', de: 1990, a: null }).dist[D], -1);
+  const nineties = vers({ type: 'annees', de: 1990, a: 1999 });
+  assert.deepEqual([nineties.dist[B], nineties.dist[D]], [-1, -1]);
+});
+
+test('une contrainte de métier juge le lien, pas la personne', () => {
+  // Zoé joue dans Alpha (1) mais met en scène Delta (2) : elle ne relie les deux par aucun des deux métiers.
+  const jeu = M.explorer(g, A, { type: 'metier', metier: 'jeu' });
+  assert.deepEqual([jeu.dist[n('z')], jeu.dist[D]], [1, 6]);
+  assert.equal(jeu.routes[C], 1);
+  assert.equal(M.explorer(g, B, { type: 'metier', metier: 'coulisses' }).dist[n('y')], 1);
+  assert.equal(M.explorer(g, C, { type: 'metier', metier: 'coulisses' }).dist[n('y')], -1);
+  const p = M.creerPartie(g, { depart: D, cible: A, contrainte: { type: 'metier', metier: 'jeu' } });
+  assert.deepEqual([p.minimum, p.choix()], [6, [n('v')]]);
+  assert.equal(p.avancer(n('z')), false);
+  for (const pas of p.solution().slice(1)) assert.ok(p.avancer(pas));
+  assert.deepEqual([p.etat, p.coups], ['gagnée', 6]);
 });
 
 test('une contrainte survit au passage par le lien de partage', () => {
-  for (const c of [null, { type: 'sans', noeud: n('x') }, { type: 'avant', annee: 2000 }]) {
+  for (const c of [null, { type: 'sans', noeuds: [n('x')] }, { type: 'sans', noeuds: [n('x'), n('y')] }, { type: 'sans', noeuds: [B, D] },
+    { type: 'annees', de: null, a: 1999 }, { type: 'annees', de: 2000, a: null }, { type: 'annees', de: 1985, a: 1994 },
+    { type: 'metier', metier: 'jeu' }, { type: 'metier', metier: 'coulisses' }]) {
     assert.deepEqual(M.lireContrainte(g, M.coderContrainte(g, c)), c);
   }
-  for (const faux of ['sans-inconnu', 'depuis-abc', 'n’importe quoi', null]) assert.equal(M.lireContrainte(g, faux), null);
+  // Liens partagés avant l'arrivée des nouvelles contraintes
+  assert.deepEqual(M.lireContrainte(g, 'avant-2000'), { type: 'annees', de: null, a: 1999 });
+  assert.deepEqual(M.lireContrainte(g, 'sans-x'), { type: 'sans', noeuds: [n('x')] });
+  for (const faux of ['sans-inconnu', 'sans-x-inconnu', 'sans-', 'depuis-abc', 'entre-1990', 'entre-2000-1990', 'metier-toString', 'constructor-1', 'n’importe quoi', '', null]) {
+    assert.equal(M.lireContrainte(g, faux), null, String(faux));
+  }
 });
 
 test('rôles cumulés entre un film et une personne', () => {
@@ -61,7 +87,7 @@ test('partie : coups, retour, liens refusés et victoire', () => {
 });
 
 test('l’indice rapproche de la cible et se paie', () => {
-  const p = M.creerPartie(g, { depart: A, cible: C, contrainte: { type: 'sans', noeud: n('x') } });
+  const p = M.creerPartie(g, { depart: A, cible: C, contrainte: { type: 'sans', noeuds: [n('x')] } });
   assert.equal(p.indice(), n('z'));
   assert.equal(p.coups, M.COUT_INDICE);
   assert.ok(!p.choix().includes(n('x')));
@@ -70,7 +96,7 @@ test('l’indice rapproche de la cible et se paie', () => {
 test('duos impossibles refusés', () => {
   assert.throws(() => M.creerPartie(g, { depart: A, cible: E }), /Aucun chemin/);
   assert.throws(() => M.creerPartie(g, { depart: A, cible: A }), /même film/);
-  assert.throws(() => M.creerPartie(g, { depart: A, cible: B, contrainte: { type: 'avant', annee: 2000 } }), /contrainte/);
+  assert.throws(() => M.creerPartie(g, { depart: A, cible: B, contrainte: { type: 'annees', de: null, a: 1999 } }), /contrainte/);
 });
 
 test('recherche sans accents ni ponctuation', () => {
@@ -80,6 +106,7 @@ test('recherche sans accents ni ponctuation', () => {
 
 // --- Vrai catalogue ---
 const vrai = M.creerGraphe(globalThis.CATALOGUE);
+const derniere = Math.max(...vrai.catalogue.films.map((f) => f[2]));
 
 test('catalogue : indices valides, aucune personne en impasse', () => {
   for (const [, nom, , filmo] of vrai.catalogue.personnes) {
@@ -102,6 +129,26 @@ for (const niveau of Object.keys(M.NIVEAUX)) {
       }
     });
   }
+}
+
+for (const niveau of Object.keys(M.NIVEAUX)) {
+  test(`contraintes ${niveau} : toutes les sortes sortent, aucune n’est vide`, () => {
+    const hasard = M.hasardDepuis(`variété ${niveau}`);
+    const vues = new Map();
+    for (let i = 0; i < 150; i++) {
+      const { contrainte } = M.tirerDuo(vrai, niveau, { hasard, contrainte: true });
+      const sorte = M.coderContrainte(vrai, contrainte).split('-')[0] + (contrainte.metier ?? '');
+      vues.set(sorte, (vues.get(sorte) ?? 0) + 1);
+      if (contrainte.type === 'annees') {
+        const { de, a } = contrainte;
+        const exclus = vrai.catalogue.films.filter(([, , annee]) => (de !== null && annee < de) || (a !== null && annee > a)).length;
+        assert.ok(exclus >= vrai.nbFilms / 10, `${M.coderContrainte(vrai, contrainte)} n’interdit presque rien`);
+        assert.ok(a === null || a < derniere, `${M.coderContrainte(vrai, contrainte)} déborde sur le futur`);
+      }
+    }
+    const sortes = ['sans', 'sansfilm', 'depuis', 'avant', 'entre', 'metierjeu', 'metiercoulisses'];
+    for (const s of sortes) assert.ok(vues.get(s) >= 4, `${niveau} : ${s} sort ${vues.get(s) ?? 0} fois sur 150`);
+  });
 }
 
 test('le duo du jour est stable et change chaque jour', () => {

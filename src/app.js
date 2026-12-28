@@ -152,10 +152,19 @@
   };
   const adresse = (duo, date) => `#jeu?${cleDuo(duo)}${date ? `&jour=${date}` : ''}`;
 
+  const enumerer = new Intl.ListFormat('fr', { type: 'conjunction' });
+
   function texteContrainte(c) {
     if (!c) return null;
-    if (c.type === 'sans') return `Interdit de passer par ${infos(c.noeud).nom}`;
-    return c.type === 'depuis' ? `Uniquement des films sortis à partir de ${c.annee}` : `Uniquement des films sortis avant ${c.annee}`;
+    if (c.type === 'metier') {
+      return c.metier === 'jeu' ? 'Uniquement par les acteurs et actrices' : 'Sans les acteurs : uniquement réalisation, scénario et musique';
+    }
+    if (c.type === 'sans') {
+      const films = M.estFilm(g, c.noeuds[0]);
+      return `Interdit de passer par ${enumerer.format(c.noeuds.map((n) => (films ? `«\u00a0${infos(n).nom}\u00a0»` : infos(n).nom)))}`;
+    }
+    if (c.a === null) return `Uniquement des films sortis à partir de ${c.de}`;
+    return c.de === null ? `Uniquement des films sortis avant ${c.a + 1}` : `Uniquement des films sortis entre ${c.de} et ${c.a}`;
   }
 
   function noterResultat(duo, resultat) {
@@ -172,11 +181,12 @@
 
   // --- Accueil : partie libre ----------------------------------------------------
 
-  const reglages = memoire.lire('reglages', { niveau: 'facile', contrainte: false });
-  if (!(reglages.niveau in M.NIVEAUX)) reglages.niveau = 'facile';
+  // `auHasard` remplace l'ancien réglage `contrainte`, décoché par défaut : tout le monde repart avec les contraintes.
+  const reglages = { niveau: 'facile', auHasard: true, ...memoire.lire('reglages', {}) };
+  if (!Object.hasOwn(M.NIVEAUX, reglages.niveau)) reglages.niveau = 'facile';
   let propose = null;
 
-  const nouveauDuo = () => M.tirerDuo(g, reglages.niveau, { contrainte: reglages.contrainte });
+  const nouveauDuo = () => M.tirerDuo(g, reglages.niveau, { contrainte: reglages.auHasard });
 
   function vueAccueil() {
     const scene = h('div', { class: 'scene' });
@@ -190,7 +200,7 @@
       propose = nouveauDuo();
       memoire.ecrire('reglages', reglages);
       montrer();
-      annoncer(`Nouveau duo : ${titreAnnee(propose.depart)} vers ${titreAnnee(propose.cible)}`);
+      annoncer([`Nouveau duo : ${titreAnnee(propose.depart)} vers ${titreAnnee(propose.cible)}`, texteContrainte(propose.contrainte)].filter(Boolean).join('. '));
     };
     propose ??= nouveauDuo();
     montrer();
@@ -209,12 +219,13 @@
         h('button', { class: 'bouton', type: 'button', onclick: changer }, 'Changer de duo'),
         h('fieldset', { class: 'niveaux' }, h('legend', {}, 'Difficulté'), niveau('facile', 'Facile'), niveau('moyen', 'Moyen'), niveau('difficile', 'Difficile')),
         h('label', { class: 'option' },
-          h('input', { type: 'checkbox', checked: reglages.contrainte, onchange: (e) => { reglages.contrainte = e.target.checked; changer(); } }),
-          h('span', {}, 'Ajouter une contrainte'))),
+          h('input', { type: 'checkbox', checked: reglages.auHasard, onchange: (e) => { reglages.auHasard = e.target.checked; changer(); } }),
+          h('span', {}, 'Contrainte au hasard'))),
       bilan && h('p', { class: 'bilan' }, `${pluriel(bilan.parties, 'partie')} ${bilan.parties > 1 ? 'gagnées' : 'gagnée'}, dont ${bilan.parfaites} au minimum de coups.`),
       h('section', { class: 'regles' },
         h('h2', {}, 'Comment on joue'),
         h('p', {}, 'Pars du premier film et choisis quelqu’un de son générique : acteur, réalisatrice, scénariste ou compositeur. Choisis ensuite un autre de ses films, et continue jusqu’au film cible.'),
+        h('p', {}, 'Une contrainte tirée au hasard complique chaque duo : une période, un métier, des gens ou des films interdits. Décoche la case pour jouer sans.'),
         h('p', {}, `Chaque choix coûte un coup. Revenir en arrière aussi. Un indice en coûte ${M.COUT_INDICE}. Le but est d’approcher le minimum possible.`)));
   }
 
@@ -451,7 +462,7 @@
       const boite = h('dialog', { class: 'generique', onclose: () => boite.remove(), onclick: (e) => { if (e.target === boite) boite.close(); } },
         h('div', {},
           h('h2', {}, `Générique de ${infos(gens).nom}`),
-          h('ul', {}, g.voisins[gens].filter((n) => !M.interdit(g, partie.contrainte, n)).sort((a, b) => a - b).slice(0, 24)
+          h('ul', {}, g.voisins[gens].filter((n) => M.passe(g, partie.contrainte, gens, n)).sort((a, b) => a - b).slice(0, 24)
             .map((n) => h('li', {}, h('b', {}, infos(n).nom), h('small', {}, M.rolesEntre(g, gens, n).join(', '))))),
           h('button', { class: 'bouton', type: 'button', onclick: () => boite.close() }, 'Fermer')));
       document.body.append(boite);
@@ -493,6 +504,7 @@
     const lignes = [
       `Raccord${jour ? `, duo du ${dateLisible(jour, { day: 'numeric', month: 'long' })}` : ''}`,
       `${infos(partie.depart).nom} 🎞️ ${infos(partie.cible).nom}`,
+      ...(partie.contrainte ? [texteContrainte(partie.contrainte)] : []),
       `${pluriel(partie.coups, 'coup')} (minimum ${partie.minimum}) en ${duree(ms)}`,
       '🟨'.repeat(partie.minimum) + '🟥'.repeat(Math.min(12, partie.coups - partie.minimum)),
     ];

@@ -43,28 +43,51 @@
   }
 
   // --- Contraintes -------------------------------------------------------
-  // { type: 'sans', noeud } | { type: 'depuis' | 'avant', annee } | null
+  // null, ou l'une de ces formes :
+  //   { type: 'sans', noeuds }     films ou personnes à éviter
+  //   { type: 'annees', de, a }    années de sortie permises, bornes comprises, null = sans limite
+  //   { type: 'metier', metier }   métiers permis pour passer d'un film à une personne
 
-  function interdit(g, contrainte, n) {
-    if (!contrainte) return false;
-    if (contrainte.type === 'sans') return n === contrainte.noeud;
-    if (!estFilm(g, n)) return false;
+  const METIERS = { jeu: 0b10001, coulisses: 0b01110 }; // masques de ROLES
+
+  /** Vrai si le nœud lui-même est exclu. */
+  function interdit(g, c, n) {
+    if (c?.type === 'sans') return c.noeuds.includes(n);
+    if (c?.type !== 'annees' || !estFilm(g, n)) return false;
     const annee = g.catalogue.films[n][2];
-    return contrainte.type === 'depuis' ? annee < contrainte.annee : annee >= contrainte.annee;
+    return (c.de !== null && annee < c.de) || (c.a !== null && annee > c.a);
+  }
+
+  /** Vrai si l'on peut aller de `a` à son voisin `b`. */
+  function passe(g, c, a, b) {
+    if (!c) return true;
+    if (c.type !== 'metier') return !interdit(g, c, b);
+    const [film, personne] = estFilm(g, a) ? [a, b] : [b, a];
+    return (g.roles.get(film * 1e6 + (personne - g.nbFilms)) & METIERS[c.metier]) !== 0;
   }
 
   function coderContrainte(g, c) {
     if (!c) return '';
-    return c.type === 'sans' ? `sans-${infos(g, c.noeud).id}` : `${c.type}-${c.annee}`;
+    if (c.type === 'metier') return `metier-${c.metier}`;
+    if (c.type === 'sans') return [estFilm(g, c.noeuds[0]) ? 'sansfilm' : 'sans', ...c.noeuds.map((n) => infos(g, n).id)].join('-');
+    if (c.a === null) return `depuis-${c.de}`;
+    return c.de === null ? `avant-${c.a + 1}` : `entre-${c.de}-${c.a}`;
   }
 
+  /** Relit ce que `coderContrainte` a écrit. Renvoie null si le texte n'est pas valable. */
   function lireContrainte(g, texte) {
-    const [, type, valeur] = /^(sans|depuis|avant)-(\w+)$/.exec(texte ?? '') ?? [];
-    if (type === 'sans') {
-      const noeud = g.parId.get(`p${valeur}`);
-      return noeud === undefined ? null : { type, noeud };
+    const [type, ...valeurs] = (texte ?? '').split('-');
+    if (!valeurs.length) return null;
+    if (type === 'sans' || type === 'sansfilm') {
+      const noeuds = valeurs.map((id) => g.parId.get((type === 'sans' ? 'p' : 'f') + id));
+      return noeuds.includes(undefined) ? null : { type: 'sans', noeuds };
     }
-    return type && /^\d{4}$/.test(valeur) ? { type, annee: Number(valeur) } : null;
+    if (type === 'metier') return Object.hasOwn(METIERS, valeurs[0]) ? { type, metier: valeurs[0] } : null;
+    if (!valeurs.every((v) => /^\d{4}$/.test(v))) return null;
+    const [x, y] = valeurs.map(Number);
+    if (type === 'depuis') return { type: 'annees', de: x, a: null };
+    if (type === 'avant') return { type: 'annees', de: null, a: x - 1 };
+    return type === 'entre' && y >= x ? { type: 'annees', de: x, a: y } : null;
   }
 
   // --- BFS ---------------------------------------------------------------
@@ -83,30 +106,32 @@
     while (tete < queue) {
       const n = file[tete++];
       for (const v of g.voisins[n]) {
-        if (dist[v] === -1) {
-          if (interdit(g, contrainte, v)) continue;
+        const nouveau = dist[v] === -1;
+        if (!nouveau && dist[v] !== dist[n] + 1) continue;
+        if (!passe(g, contrainte, n, v)) continue;
+        if (nouveau) {
           dist[v] = dist[n] + 1;
           file[queue++] = v;
         }
-        if (dist[v] === dist[n] + 1) routes[v] += routes[n];
+        routes[v] += routes[n];
       }
     }
     return { dist, routes };
   }
 
   /** Prochain pas optimal. Les nœuds étant triés par renommée, le plus petit indice est le plus connu. */
-  function pasOptimal(g, n, distCible) {
+  function pasOptimal(g, n, distCible, contrainte) {
     let mieux = -1;
     for (const v of g.voisins[n]) {
-      if (distCible[v] === distCible[n] - 1 && distCible[v] >= 0 && (mieux === -1 || v < mieux)) mieux = v;
+      if (distCible[v] === distCible[n] - 1 && distCible[v] >= 0 && (mieux === -1 || v < mieux) && passe(g, contrainte, n, v)) mieux = v;
     }
     return mieux;
   }
 
-  function cheminOptimal(g, depart, distCible) {
+  function cheminOptimal(g, depart, distCible, contrainte) {
     if (distCible[depart] < 0) return null;
     const chemin = [depart];
-    while (distCible[chemin.at(-1)] > 0) chemin.push(pasOptimal(g, chemin.at(-1), distCible));
+    while (distCible[chemin.at(-1)] > 0) chemin.push(pasOptimal(g, chemin.at(-1), distCible, contrainte));
     return chemin;
   }
 
@@ -142,16 +167,39 @@
     return liste[Math.floor(hasard() * liste.length)];
   }
 
+  /**
+   * Contraintes possibles, tirées à parts égales. Celles qui portent sur les années dépendent du film
+   * de départ : les bornes tombent sur un multiple de 5, à 15 ans de lui au plus.
+   */
+  const SORTES = ['sans', 'sansfilm', 'depuis', 'avant', 'entre', 'jeu', 'coulisses'];
+
+  function tirerContrainte(sorte, annee, hasard) {
+    if (sorte === 'jeu' || sorte === 'coulisses') return { type: 'metier', metier: sorte };
+    const palier = annee - (annee % 5);
+    const ecart = 5 * Math.floor(hasard() * 3);
+    if (sorte === 'depuis') return { type: 'annees', de: palier - ecart, a: null };
+    if (sorte === 'avant') return { type: 'annees', de: null, a: palier + ecart + 4 };
+    if (sorte === 'entre') return { type: 'annees', de: palier - ecart, a: palier - ecart + 14 };
+    return null; // 'sans' et 'sansfilm' se choisissent une fois la cible connue
+  }
+
+  /** Écarte les années qui n'interdisent presque rien (« avant 2035 ») ou qui débordent sur le futur. */
+  function estUtile(g, c) {
+    const { films } = g.catalogue;
+    if (c.a !== null && films.every((f) => f[2] <= c.a)) return false;
+    return films.filter((_, i) => interdit(g, c, i)).length >= g.nbFilms / 10;
+  }
+
   function tirerDuo(g, niveau, { hasard = Math.random, contrainte: avecContrainte = false } = {}) {
     const regle = NIVEAUX[niveau];
     const vivier = Math.min(regle.vivier, g.nbFilms);
+    let sorte = null;
     for (let essai = 0; essai < 150; essai++) {
+      // Garder la même sorte quelques essais, sinon les plus faciles à placer sortiraient bien plus souvent.
+      if (avecContrainte && essai % 15 === 0) sorte = choisir(SORTES, hasard);
       const depart = Math.floor(hasard() * vivier);
-      let contrainte = null;
-      if (avecContrainte && hasard() < 0.5) {
-        const annee = g.catalogue.films[depart][2];
-        contrainte = annee >= 2000 ? { type: 'depuis', annee: 2000 } : { type: 'avant', annee: 2000 };
-      }
+      let contrainte = sorte && tirerContrainte(sorte, g.catalogue.films[depart][2], hasard);
+      if (contrainte?.type === 'annees' && !estUtile(g, contrainte)) continue;
       const { dist, routes } = explorer(g, depart, contrainte);
       const candidats = [];
       for (let f = 0; f < vivier; f++) if (convient(regle, dist[f], routes[f])) candidats.push(f);
@@ -160,28 +208,27 @@
       const longueurs = [...new Set(candidats.map((f) => dist[f]))].sort();
       const longueur = choisir(longueurs, hasard);
       const cible = choisir(candidats.filter((f) => dist[f] === longueur), hasard);
-      if (avecContrainte && !contrainte) {
-        contrainte = { type: 'sans', noeud: personneCle(g, depart, cible) };
-        const d = explorer(g, depart, contrainte).dist[cible];
-        if (d < 0 || d > 6) continue;
+      if (sorte && !contrainte) {
+        const cles = noeudsCles(g, depart, cible, sorte === 'sansfilm');
+        const nombre = 1 + Math.floor(hasard() * 3);
+        contrainte = { type: 'sans', noeuds: cles.slice(0, nombre) };
+        if (!regle.liens.includes(explorer(g, depart, contrainte).dist[cible])) continue;
       }
       return { depart, cible, contrainte };
     }
     throw new Error(`Aucun duo « ${niveau} » trouvé dans ce catalogue`);
   }
 
-  /** La personne par laquelle passe le plus grand nombre de chemins optimaux. */
-  function personneCle(g, depart, cible) {
+  /** Les films, ou les personnes, par où passent le plus de chemins optimaux. Les plus empruntés d'abord. */
+  function noeudsCles(g, depart, cible, films) {
     const a = explorer(g, depart);
     const b = explorer(g, cible);
-    let mieux = -1;
-    let score = 0;
-    for (let n = g.nbFilms; n < g.voisins.length; n++) {
-      if (a.dist[n] < 0 || a.dist[n] + b.dist[n] !== a.dist[cible]) continue;
-      const passages = a.routes[n] * b.routes[n];
-      if (passages > score) [mieux, score] = [n, passages];
+    const cles = [];
+    for (let n = films ? 0 : g.nbFilms; n < (films ? g.nbFilms : g.voisins.length); n++) {
+      if (n === depart || n === cible || a.dist[n] < 0 || a.dist[n] + b.dist[n] !== a.dist[cible]) continue;
+      cles.push([n, a.routes[n] * b.routes[n]]);
     }
-    return mieux;
+    return cles.sort((x, y) => y[1] - x[1]).map(([n]) => n);
   }
 
   const duoDuJour = (g, date) => tirerDuo(g, 'moyen', { hasard: hasardDepuis(`raccord ${date}`) });
@@ -206,9 +253,9 @@
       minimum: versCible.dist[depart],
       routes: versCible.routes[depart],
       get ici() { return partie.chaine.at(-1); },
-      choix: () => g.voisins[partie.ici].filter((v) => !interdit(g, contrainte, v)),
+      choix: () => g.voisins[partie.ici].filter((v) => passe(g, contrainte, partie.ici, v)),
       avancer(n) {
-        if (partie.etat !== 'en cours' || !g.voisins[partie.ici].includes(n) || interdit(g, contrainte, n)) return false;
+        if (partie.etat !== 'en cours' || !g.voisins[partie.ici].includes(n) || !passe(g, contrainte, partie.ici, n)) return false;
         partie.chaine.push(n);
         partie.coups++;
         if (n === cible) partie.etat = 'gagnée';
@@ -225,10 +272,10 @@
         if (partie.etat !== 'en cours') return -1;
         partie.indices++;
         partie.coups += COUT_INDICE;
-        return pasOptimal(g, partie.ici, versCible.dist);
+        return pasOptimal(g, partie.ici, versCible.dist, contrainte);
       },
       abandonner() { if (partie.etat === 'en cours') partie.etat = 'abandonnée'; },
-      solution: () => cheminOptimal(g, depart, versCible.dist),
+      solution: () => cheminOptimal(g, depart, versCible.dist, contrainte),
     };
     return partie;
   }
@@ -236,7 +283,7 @@
   const normaliser = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/œ/g, 'oe').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
   globalThis.Moteur = {
-    COUT_INDICE, NIVEAUX, creerGraphe, estFilm, infos, rolesEntre, interdit, coderContrainte, lireContrainte,
+    COUT_INDICE, NIVEAUX, creerGraphe, estFilm, infos, rolesEntre, passe, coderContrainte, lireContrainte,
     explorer, cheminOptimal, hasardDepuis, tirerDuo, duoDuJour, creerPartie, normaliser,
   };
 })();
