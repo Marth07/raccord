@@ -27,7 +27,7 @@ export function parLots(liste, taille) {
 
 /**
  * Compacte et écrit le catalogue.
- * films     : [{ id, titre, annee, renom, image }]
+ * films     : [{ id, titre, annee, renom, image, note, duree, genres }]   note sur 10, durée en minutes, tous trois facultatifs
  * personnes : [{ id, nom, renom, image }]
  * credits   : [{ film, personne, role }]   role : 0 jeu, 1 réalisation, 2 scénario, 3 musique, 4 voix
  *             Pour un même film, leur ordre est celui dans lequel le jeu montre les gens.
@@ -50,10 +50,13 @@ export async function ecrireCatalogue({ source, films, personnes, credits }) {
   const generiqueDe = (f) => [...generiques.get(f.id)].filter(([p]) => rang.has(p)).flatMap(([p, masque]) => [rang.get(p), masque]);
   const oeuvres = films.map((f) => ({ ...f, generique: generiqueDe(f) })).filter((f) => f.generique.length).sort((a, b) => b.renom - a.renom);
 
+  const genres = [...new Set(oeuvres.flatMap((f) => f.genres ?? []))];
+
   const catalogue = {
     source,
     date: new Date().toISOString().slice(0, 10),
-    films: oeuvres.map((f) => [f.id, f.titre, f.annee, f.image ?? 0, f.generique]),
+    genres,
+    films: oeuvres.map((f) => [f.id, f.titre, f.annee, f.image ?? 0, f.generique, f.note ?? 0, f.duree ?? 0, (f.genres ?? []).map((x) => genres.indexOf(x))]),
     personnes: gens.map((p) => [p.id, p.nom, p.image ?? 0]),
   };
   // Un script plutôt qu'un JSON : le jeu s'ouvre ainsi d'un double-clic, sans serveur.

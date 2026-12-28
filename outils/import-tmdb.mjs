@@ -66,7 +66,10 @@ const fiches = await enParallele(ids, 12, async (id, i) => {
     connus.add(m.id);
     ajouter(m, METIERS[m.job]);
   }
-  return { id, titre: f.title, annee: Number(f.release_date.slice(0, 4)), image: f.poster_path, renom: f.vote_count };
+  return {
+    id, titre: f.title, annee: Number(f.release_date.slice(0, 4)), image: f.poster_path, renom: f.vote_count,
+    note: Math.round(f.vote_average * 10) / 10, duree: f.runtime, genres: f.genres.map((x) => x.name),
+  };
 });
 
 await ecrireCatalogue({ source: 'tmdb', films: fiches.filter(Boolean), personnes: [...personnes.values()], credits: credits.filter((c) => connus.has(c.personne)) });

@@ -62,7 +62,8 @@
     return;
   }
   const g = M.creerGraphe(globalThis.CATALOGUE);
-  const infos = (n) => M.infos(g, n);
+  /** Les espaces avant « : » ou « ! » deviennent insécables : « Avengers : Endgame » ne se coupe plus avant les deux-points. */
+  const infos = (n) => { const i = M.infos(g, n); return { ...i, nom: i.nom.replace(/ (?=[:;!?])/g, '\u00a0') }; };
 
   // --- Affiches et portraits -------------------------------------------------
 
@@ -116,6 +117,44 @@
   const vignette = (n) => (M.estFilm(g, n) ? affiche(n) : portrait(n));
   const titreAnnee = (n) => { const i = infos(n); return i.type === 'film' ? `${i.nom} (${i.annee})` : i.nom; };
 
+  // --- La fiche d'un film : infos, puis les gens rangés par métier --------------
+
+  const METIERS = [
+    { cle: 'realisation', nom: 'Réalisation', roles: ['réalisation'], famille: 'coulisses' },
+    { cle: 'scenario', nom: 'Scénario', roles: ['scénario'], famille: 'coulisses' },
+    { cle: 'musique', nom: 'Musique', roles: ['musique'], famille: 'coulisses' },
+    { cle: 'acteurs', nom: 'Acteurs', roles: ['jeu', 'voix'], famille: 'jeu' },
+  ];
+
+  /** Les gens d'un film par métier, sans ceux que la contrainte écarte. Qui a deux métiers apparaît deux fois. */
+  function parMetier(film, contrainte, garder = () => true) {
+    const gens = g.voisins[film].filter((n) => M.passe(g, contrainte, film, n) && garder(n));
+    return METIERS
+      .filter((m) => contrainte?.type !== 'metier' || contrainte.metier === m.famille)
+      .map((m) => ({ ...m, gens: gens.filter((n) => M.rolesEntre(g, film, n).some((r) => m.roles.includes(r))) }))
+      .filter((m) => m.gens.length);
+  }
+
+  /** `etiquette` fabrique l'élément d'une personne : un bouton pendant la partie, un simple texte ailleurs. */
+  function listeMetiers(film, metiers, etiquette) {
+    const queDesVoix = (gens) => gens.every((n) => !M.rolesEntre(g, film, n).includes('jeu'));
+    return metiers.map(({ cle, nom, gens }) => h('section', { class: `metier ${cle}` },
+      h('h2', {}, cle === 'acteurs' && queDesVoix(gens) ? 'Voix' : nom),
+      h('ul', {}, gens.map((n) => h('li', {}, etiquette(n))))));
+  }
+
+  function enteteFilm(film, titre) {
+    const { annee, note, duree: minutes, genres } = infos(film);
+    const heures = Math.floor(minutes / 60);
+    return [affiche(film), h('div', { class: 'identite' },
+      titre,
+      h('ul', { class: 'details' },
+        h('li', {}, String(annee)),
+        note && h('li', { class: 'note', title: 'Note des membres de TMDB, sur 10' }, h('span', { 'aria-hidden': 'true' }, '★ '), note.toLocaleString('fr-FR', { minimumFractionDigits: 1 })),
+        minutes && h('li', {}, heures ? `${heures} h ${String(minutes % 60).padStart(2, '0')}` : `${minutes} min`),
+        genres.slice(0, 3).map((x) => h('li', {}, x))))];
+  }
+
   // --- La pellicule : la chaîne de films et de personnes ----------------------
 
   function raccord(a, b) {
@@ -124,9 +163,10 @@
 
   /**
    * options.attente : film cible affiché en fin de bande, pas encore relié
+   * options.trou : ce qui occupe la place vide avant la cible, « ? » par défaut
    * options.surRetour : rend les images cliquables pour revenir en arrière
    */
-  function pellicule(chaine, { attente = null, surRetour = null, etiquette, neuf = false } = {}) {
+  function pellicule(chaine, { attente = null, trou = null, surRetour = null, etiquette, neuf = false } = {}) {
     const images = chaine.map((n, i) => {
       const contenu = [vignette(n), h('span', { class: 'legende' }, infos(n).nom)];
       const retour = surRetour && i < chaine.length - 1;
@@ -137,7 +177,7 @@
           : h('span', { class: 'cadre', 'aria-current': surRetour ? 'step' : null }, contenu));
     });
     if (attente !== null) {
-      images.push(h('li', { class: 'image vide', 'aria-hidden': 'true' }, h('span', { class: 'cadre' }, h('span', { class: 'trou' }, '?'))));
+      images.push(h('li', { class: 'image vide', 'aria-hidden': 'true' }, h('span', { class: 'cadre' }, trou ?? h('span', { class: 'trou' }, '?'))));
       images.push(h('li', { class: 'image cible' }, h('span', { class: 'cadre' }, vignette(attente), h('span', { class: 'legende' }, infos(attente).nom))));
     }
     return h('div', { class: 'pellicule' }, h('ol', { 'aria-label': etiquette }, images));
@@ -324,6 +364,34 @@
       h('button', { class: 'bouton principal', type: 'submit' }, 'Jouer ce duo')));
   }
 
+  // --- Décompte : l'amorce de pellicule qui tourne avant le film ----------------------------
+
+  const SECONDES = 3;
+
+  function decompte(duo, surFin) {
+    const amorce = h('span', { class: 'amorce' });
+    const afficherChiffre = (n) => {
+      // Tout recréer à chaque seconde relance le balayage du cercle.
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 100 100');
+      svg.innerHTML = '<circle class="fond" cx="50" cy="50" r="48"/><circle class="balayage" cx="50" cy="50" r="24" pathLength="1"/>'
+        + '<path d="M50 2v96M2 50h96"/><circle class="anneau" cx="50" cy="50" r="44"/><circle class="anneau" cx="50" cy="50" r="36"/>';
+      amorce.replaceChildren(svg, h('b', {}, String(n)));
+    };
+    let reste = SECONDES;
+    afficherChiffre(reste);
+    const minuterie = setInterval(() => { if (--reste) afficherChiffre(reste); else finir(); }, 1000);
+    const arreter = () => clearInterval(minuterie);
+    const finir = () => { arreter(); surFin(); };
+    annoncer(`${titreAnnee(duo.depart)} vers ${titreAnnee(duo.cible)}. La partie commence dans ${SECONDES} secondes.`);
+    const vueDecompte = h('div', { class: 'decompte' },
+      h('h1', {}, 'Ça tourne dans…'),
+      h('div', { class: 'scene' }, pellicule([duo.depart], { attente: duo.cible, trou: amorce, etiquette: 'Duo à relier' })),
+      duo.contrainte && h('p', { class: 'regle' }, texteContrainte(duo.contrainte)),
+      h('button', { class: 'bouton', type: 'button', onclick: finir }, 'Commencer tout de suite'));
+    return { vueDecompte, arreter };
+  }
+
   // --- Partie -----------------------------------------------------------------------------
 
   let quitter = null; // arrête le chrono de la partie affichée
@@ -350,7 +418,8 @@
       if (complet && partie.etat === 'en cours') ({ coups: partie.coups, indices: partie.indices, ms } = sauvegarde);
       else partie = M.creerPartie(g, duo);
     }
-    const sauver = () => memoire.ecrire('encours', partie.etat === 'en cours'
+    let lancee = partie.coups > 0 || ms > 0; // une partie reprise repart sans décompte
+    const sauver = () => lancee && memoire.ecrire('encours', partie.etat === 'en cours'
       ? { cle, ms, coups: partie.coups, indices: partie.indices, chaine: partie.chaine.slice(1).map((n) => (M.estFilm(g, n) ? 'f' : 'p') + infos(n).id) }
       : null);
 
@@ -359,15 +428,17 @@
     let dernier = performance.now();
     const battre = () => {
       const t = performance.now();
-      if (!document.hidden && partie.etat === 'en cours') ms += t - dernier;
+      if (lancee && !document.hidden && partie.etat === 'en cours') ms += t - dernier;
       dernier = t;
       chrono.textContent = duree(ms);
     };
     const minuterie = setInterval(battre, 500);
-    const surVisibilite = () => { if (document.hidden) { ms += partie.etat === 'en cours' ? performance.now() - dernier : 0; sauver(); } dernier = performance.now(); };
+    const surVisibilite = () => { if (document.hidden) { ms += lancee && partie.etat === 'en cours' ? performance.now() - dernier : 0; sauver(); } dernier = performance.now(); };
     document.addEventListener('visibilitychange', surVisibilite);
     window.addEventListener('pagehide', sauver);
+    let arreterDecompte = null;
     quitter = () => {
+      arreterDecompte?.();
       battre();
       sauver();
       clearInterval(minuterie);
@@ -392,40 +463,50 @@
       const ici = partie.ici;
       const surFilm = M.estFilm(g, ici);
       const nom = infos(ici).nom;
-      const liste = h('ul', { class: surFilm ? 'gens' : 'films' });
+      const liste = h(surFilm ? 'div' : 'ul', { class: surFilm ? 'metiers' : 'films' });
       const filtre = h('input', { type: 'search', id: 'filtre', autocomplete: 'off', placeholder: surFilm ? 'Un nom' : 'Un titre' });
 
-      const visibles = () => {
+      const correspond = (n) => {
         const q = M.normaliser(filtre.value);
-        const choix = partie.choix().filter((n) => !q || ` ${M.normaliser(infos(n).nom)}`.includes(` ${q}`));
-        if (surFilm) return choix; // ordre du générique : premiers rôles d'abord
+        return !q || ` ${M.normaliser(infos(n).nom)}`.includes(` ${q}`);
+      };
+      const filmsVisibles = () => {
+        const choix = partie.choix().filter(correspond);
         if (tri === 'recents') choix.sort((a, b) => infos(b).annee - infos(a).annee);
         else if (tri === 'alphabet') choix.sort((a, b) => infos(a).nom.localeCompare(infos(b).nom, 'fr'));
         else choix.sort((a, b) => a - b);
         return choix;
       };
       const avancer = (n) => jouer(partie.avancer(n), `${infos(n).nom}. ${pluriel(partie.coups, 'coup')}.`);
+      const bouton = (n, ...contenu) => h('button', {
+        type: 'button',
+        class: [n === partie.cible && 'gagnant', n === suggere && 'suggere'].filter(Boolean).join(' ') || null,
+        onclick: () => avancer(n),
+      }, vignette(n), h('span', { class: 'texte' }, h('b', {}, infos(n).nom), ...contenu));
+      let premier; // ce que choisit la touche Entrée
       const remplir = () => {
-        const choix = visibles();
-        liste.replaceChildren(...choix.map((n) => h('li', {}, h('button', {
-          type: 'button',
-          class: [n === partie.cible && 'gagnant', n === suggere && 'suggere'].filter(Boolean).join(' ') || null,
-          onclick: () => avancer(n),
-        }, vignette(n), h('span', { class: 'texte' },
-          h('b', {}, infos(n).nom),
-          h('small', {}, n === suggere ? 'Indice : passe par ici' : surFilm ? M.rolesEntre(g, ici, n).join(', ') : `${infos(n).annee}, ${M.rolesEntre(g, ici, n).join(', ')}`))))));
-        if (!choix.length) {
-          liste.replaceChildren(h('li', { class: 'rien' }, filtre.value ? `Rien ne correspond à « ${filtre.value} ».` : 'Impasse à cause de la contrainte. Reviens en arrière sur la pellicule.'));
+        if (surFilm) {
+          const metiers = parMetier(ici, partie.contrainte, correspond);
+          premier = metiers[0]?.gens[0];
+          liste.replaceChildren(...listeMetiers(ici, metiers, (n) => bouton(n, n === suggere && h('small', {}, 'Indice'))));
+        } else {
+          const films = filmsVisibles();
+          [premier] = films;
+          liste.replaceChildren(...films.map((n) => h('li', {}, bouton(n,
+            h('small', {}, n === suggere ? 'Indice : passe par ici' : `${infos(n).annee}, ${M.rolesEntre(g, ici, n).join(', ')}`)))));
+        }
+        if (premier === undefined) {
+          liste.replaceChildren(h(surFilm ? 'p' : 'li', { class: 'rien' }, filtre.value ? `Rien ne correspond à « ${filtre.value} ».` : 'Impasse à cause de la contrainte. Reviens en arrière sur la pellicule.'));
         }
       };
       filtre.addEventListener('input', remplir);
       filtre.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && filtre.value.trim() && visibles().length) avancer(visibles()[0]);
+        if (e.key === 'Enter' && filtre.value.trim() && premier !== undefined) avancer(premier);
       });
       remplir();
 
       const option = (valeur, texte) => h('option', { value: valeur, selected: tri === valeur }, texte);
-      const titre = h('h1', { tabindex: '-1' }, surFilm ? `Qui a travaillé sur ${nom} ?` : `Quel film avec ${nom} ?`);
+      const titre = h('h1', { tabindex: '-1' }, surFilm ? nom : `Quel film avec ${nom} ?`);
       const bande = pellicule(partie.chaine, {
         attente: partie.cible, etiquette: 'Ta chaîne', neuf: bouge,
         surRetour: (i) => jouer(partie.revenir(i), `Retour à ${infos(partie.ici).nom}. ${pluriel(partie.coups, 'coup')}.`),
@@ -443,12 +524,16 @@
             }, `Indice (+${M.COUT_INDICE} coups)`),
             h('button', { type: 'button', class: 'lien', onclick: () => { partie.abandonner(); battre(); sauver(); finir(); } }, 'Voir la solution'))),
         partie.contrainte ? h('p', { class: 'regle' }, texteContrainte(partie.contrainte)) : '',
-        h('div', { class: 'question' }, titre,
-          h('div', { class: 'outils' },
-            h('label', { for: 'filtre' }, 'Filtrer'), filtre,
-            !surFilm && h('label', { for: 'tri' }, 'Trier'),
-            !surFilm && h('select', { id: 'tri', onchange: (e) => { tri = e.target.value; remplir(); } }, option('connus', 'Les plus connus'), option('recents', 'Les plus récents'), option('alphabet', 'De A à Z')))),
-        liste);
+        ...(surFilm
+          ? [h('div', { class: 'fiche' }, enteteFilm(ici, titre),
+            h('div', { class: 'outils' }, h('label', { for: 'filtre' }, 'Choisis quelqu’un de ce film'), filtre),
+            liste)]
+          : [h('div', { class: 'question' }, titre,
+            h('div', { class: 'outils' },
+              h('label', { for: 'filtre' }, 'Filtrer'), filtre,
+              h('label', { for: 'tri' }, 'Trier'),
+              h('select', { id: 'tri', onchange: (e) => { tri = e.target.value; remplir(); } }, option('connus', 'Les plus connus'), option('recents', 'Les plus récents'), option('alphabet', 'De A à Z')))),
+          liste]));
       const rail = bande.querySelector('ol');
       requestAnimationFrame(() => { rail.scrollLeft = rail.scrollWidth; });
       if (bouge) {
@@ -460,16 +545,15 @@
 
     function montrerCible() {
       const film = partie.cible;
-      // Les premiers rôles, puis l'équipe : elle arrive en fin de générique.
-      const horsJeu = (n) => M.rolesEntre(g, film, n).some((r) => r !== 'jeu' && r !== 'voix');
-      const gens = g.voisins[film].filter((n) => M.passe(g, partie.contrainte, film, n)).filter((n, i) => i < 20 || horsJeu(n));
+      const metiers = parMetier(film, partie.contrainte).map((m) => ({ ...m, gens: m.gens.slice(0, 20) }));
       const boite = h('dialog', { class: 'generique', onclose: () => boite.remove(), onclick: (e) => { if (e.target === boite) boite.close(); } },
-        h('div', {},
-          h('h2', {}, `Générique de ${infos(film).nom}`),
-          h('ul', {}, gens.map((n) => h('li', {}, h('b', {}, infos(n).nom), h('small', {}, M.rolesEntre(g, film, n).join(', '))))),
+        h('div', { class: 'fiche' },
+          enteteFilm(film, h('h1', {}, infos(film).nom)),
+          h('div', { class: 'metiers' }, listeMetiers(film, metiers, (n) => h('span', { class: 'etiquette' }, portrait(n), h('b', {}, infos(n).nom)))),
           h('button', { class: 'bouton', type: 'button', onclick: () => boite.close() }, 'Fermer')));
       document.body.append(boite);
       boite.showModal();
+      boite.scrollTop = 0; // le navigateur descend jusqu'au bouton Fermer pour lui donner le focus
     }
 
     function finir() {
@@ -499,7 +583,12 @@
       window.scrollTo({ top: 0 });
     }
 
-    dessiner(false);
+    if (lancee) dessiner(false);
+    else {
+      const { vueDecompte, arreter } = decompte(duo, () => { lancee = true; dernier = performance.now(); dessiner(true); });
+      arreterDecompte = arreter;
+      racine.append(vueDecompte);
+    }
     return racine;
   }
 

@@ -78,6 +78,14 @@ test('les gens d’un film sortent dans l’ordre du générique, pas par célé
   assert.deepEqual(M.creerPartie(g, { depart: A, cible: C }).choix(), [n('z'), n('x')]);
 });
 
+test('fiche d’un film : note, durée et genres, ou rien s’ils manquent', () => {
+  const { note, duree, genres } = M.infos(g, A);
+  assert.deepEqual([note, duree, genres], [null, null, []]);
+  const complet = M.creerGraphe({ genres: ['Drame', 'Action'], personnes: [], films: [['F', 'Fin', 2025, 0, [], 7.8, 156, [1, 0]]] });
+  const f = M.infos(complet, 0);
+  assert.deepEqual([f.note, f.duree, f.genres], [7.8, 156, ['Action', 'Drame']]);
+});
+
 test('partie : coups, retour, liens refusés et victoire', () => {
   const p = M.creerPartie(g, { depart: A, cible: C });
   assert.equal(p.minimum, 4);
@@ -116,8 +124,9 @@ const vrai = M.creerGraphe(globalThis.CATALOGUE);
 const derniere = Math.max(...vrai.catalogue.films.map((f) => f[2]));
 
 test('catalogue : indices valides, aucune personne en impasse', () => {
-  const { films, personnes } = vrai.catalogue;
-  for (const [, titre, , , generique] of films) {
+  const { films, personnes, genres: noms } = vrai.catalogue;
+  for (const [, titre, , , generique, , , genres = []] of films) {
+    assert.ok(genres.every((k) => noms[k]), `${titre} : genre inconnu`);
     assert.ok(generique.length >= 2, titre);
     for (let k = 0; k < generique.length; k += 2) assert.ok(personnes[generique[k]] && generique[k + 1] > 0, titre);
     assert.equal(new Set(generique.filter((_, k) => k % 2 === 0)).size, generique.length / 2, `${titre} : personne en double`);

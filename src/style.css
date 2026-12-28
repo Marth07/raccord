@@ -171,11 +171,8 @@ input[type='search'], input[type='date'], select, textarea { padding: .55rem .7r
 .question { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 1rem 2rem; }
 .question h1 { font-size: clamp(1.8rem, 4.5vw, 2.9rem); }
 .outils { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
-.gens { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 235px), 1fr)); gap: .3rem 1rem; }
 .films { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 1.4rem 1.1rem; }
-.gens button, .films button { width: 100%; padding: 0; border: 0; background: none; text-align: left; }
-.gens button { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: .8rem; padding: .4rem; border-radius: 30px 6px 6px 30px; }
-.gens button:hover { background: var(--carte); }
+.films button { width: 100%; padding: 0; border: 0; background: none; text-align: left; }
 .films .texte { display: block; margin-top: .5rem; }
 .films button:hover .affiche { outline: 4px solid var(--jaune); }
 .texte b { display: block; line-height: 1.25; }
@@ -185,12 +182,59 @@ input[type='search'], input[type='date'], select, textarea { padding: .55rem .7r
 .suggere small { color: #2c1838; }
 .films .suggere { outline: 6px solid var(--jaune); }
 
+/* Fiche d'un film : une couleur par métier */
+.fiche { display: grid; grid-template-columns: 190px 1fr; grid-template-rows: auto auto 1fr; gap: 1.1rem 2rem; align-items: start; }
+.fiche > .affiche { grid-row: 1 / span 3; border-radius: 4px; box-shadow: 0 0 0 2px var(--trait); }
+.fiche > * { min-width: 0; }
+.identite { display: grid; gap: .7rem; }
+.identite h1 { font-size: clamp(1.9rem, 5vw, 3.2rem); }
+.details { display: flex; flex-wrap: wrap; gap: .4rem; }
+.details li { padding: .15rem .7rem; border: 2px solid var(--trait); border-radius: 4px; background: var(--carte); font-weight: 600; font-size: .95rem; }
+.details .note { background: var(--jaune); color: #2c1838; }
+.metiers { display: grid; gap: 1rem; }
+.metier { --teinte: var(--jaune); display: grid; grid-template-columns: 6.5rem 1fr; gap: .5rem 1rem; align-items: start; }
+.metier.scenario { --teinte: #1c9a92; }
+.metier.musique { --teinte: #e2483b; }
+.metier.acteurs { --teinte: #8a63c7; }
+.metier h2 { margin: 0; padding-top: .6rem; font: inherit; font-weight: 700; line-height: 1.3; }
+.metier ul { display: flex; flex-wrap: wrap; gap: .5rem; }
+.metier button, .etiquette {
+  display: flex; align-items: center; gap: .55rem; min-height: 44px; padding: 2px 1rem 2px 3px; text-align: left; line-height: 1.2;
+  border: 2px solid var(--teinte); border-radius: 24px; background: color-mix(in srgb, var(--teinte) 20%, var(--carte)); color: var(--encre);
+}
+.metier button:hover { background: color-mix(in srgb, var(--teinte) 45%, var(--carte)); }
+.metier .suggere { color: #2c1838; border-color: #2c1838; }
+.metier .portrait { flex: 0 0 36px; }
+.metier .initiales { font-size: 1.05rem; }
+.metier b { font-weight: 600; }
+.metier small { font-weight: 700; }
+
 .generique { max-width: 40rem; width: calc(100% - 2rem); padding: 0; border: 3px solid var(--trait); border-radius: 6px; background: var(--carte); color: var(--encre); }
 .generique::backdrop { background: rgb(15 7 22 / .7); }
-.generique > div { padding: 1.5rem; display: grid; gap: 1rem; justify-items: start; }
-.generique ul { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: .6rem 1rem; }
-.generique b, .generique small { display: block; line-height: 1.3; }
-.generique small { color: var(--doux); }
+.generique .fiche { grid-template-columns: 96px 1fr; grid-template-rows: none; gap: 1.1rem; padding: 1.5rem; }
+.generique .fiche > .affiche { grid-row: auto; }
+.generique .identite h1 { font-size: 2rem; }
+.generique .metiers { grid-column: 1 / -1; }
+.generique .bouton { justify-self: end; grid-column: 1 / -1; position: sticky; bottom: 1.25rem; }
+
+/* Décompte : l'amorce d'une bobine */
+.decompte { display: grid; gap: 1.75rem; justify-items: start; }
+.decompte > * { min-width: 0; }
+.decompte .scene { width: 100%; }
+.decompte .scene .pellicule { --l: clamp(92px, 23vw, 230px); }
+.decompte .scene .legende { font-size: 1.05rem; }
+.decompte .cadre { position: relative; }
+.amorce { display: grid; place-items: center; aspect-ratio: 2 / 3; container-type: inline-size; }
+.amorce > * { grid-area: 1 / 1; }
+.amorce svg { width: 100%; overflow: visible; fill: none; stroke: #2c1838; stroke-width: 1.2; }
+.amorce .fond { fill: #fff4d6; stroke: none; }
+.amorce .balayage { stroke: var(--jaune); stroke-width: 48; stroke-dasharray: 1; stroke-dashoffset: 0; transform: rotate(-90deg); transform-origin: center; }
+.amorce .anneau { stroke-width: 2.5; }
+.amorce b { font: 900 62cqw/1 Archivo, 'Arial Narrow', Impact, sans-serif; font-stretch: 62%; color: #2c1838; }
+@media (prefers-reduced-motion: no-preference) {
+  .amorce .balayage { animation: balayer 1s linear; }
+  @keyframes balayer { from { stroke-dashoffset: 1; } }
+}
 
 /* À la fin, la pellicule se regarde : images plus grandes */
 .jeu .fin .pellicule { --l: clamp(72px, 11.5vw, 146px); }
@@ -216,5 +260,13 @@ input[type='search'], input[type='date'], select, textarea { padding: .55rem .7r
   .compteurs { padding-inline: 14px; gap: .1rem 1rem; font-size: .88rem; }
   .films { grid-template-columns: repeat(3, 1fr); gap: 1rem .8rem; }
   .outils, .outils input { flex: 1 1 auto; }
+  .fiche { grid-template-columns: 104px 1fr; grid-template-rows: none; gap: 1rem; }
+  .fiche > .affiche { grid-row: auto; }
+  .fiche > .outils, .fiche > .metiers { grid-column: 1 / -1; }
+  .metier { grid-template-columns: 1fr; }
+  .metier h2 { padding: 0; }
+  .decompte .scene .pellicule { --l: 25vw; }
+  .decompte .scene .pellicule ol { gap: 10px; }
+  .decompte .scene .legende { font-size: .9rem; }
 }
 @media (max-height: 620px) { .table { position: static; } }

@@ -32,8 +32,8 @@
 
   function infos(g, n) {
     if (estFilm(g, n)) {
-      const [id, nom, annee, image] = g.catalogue.films[n];
-      return { type: 'film', id, nom, annee, image: image || null };
+      const [id, nom, annee, image, , note, duree, genres] = g.catalogue.films[n];
+      return { type: 'film', id, nom, annee, image: image || null, note: note || null, duree: duree || null, genres: (genres ?? []).map((k) => g.catalogue.genres[k]) };
     }
     const [id, nom, image] = g.catalogue.personnes[n - g.nbFilms];
     return { type: 'personne', id, nom, image: image || null };
