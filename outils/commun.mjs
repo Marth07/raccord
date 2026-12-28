@@ -30,29 +30,31 @@ export function parLots(liste, taille) {
  * films     : [{ id, titre, annee, renom, image }]
  * personnes : [{ id, nom, renom, image }]
  * credits   : [{ film, personne, role }]   role : 0 jeu, 1 réalisation, 2 scénario, 3 musique, 4 voix
+ *             Pour un même film, leur ordre est celui dans lequel le jeu montre les gens.
  * Les personnes présentes dans un seul film sont retirées : ce sont des impasses.
  */
 export async function ecrireCatalogue({ source, films, personnes, credits }) {
   const idsFilms = new Set(films.map((f) => f.id));
   const idsPersonnes = new Set(personnes.map((p) => p.id));
-  const roles = new Map(); // personne -> Map(film -> masque de rôles)
+  const generiques = new Map(films.map((f) => [f.id, new Map()])); // film -> Map(personne -> masque de rôles)
+  const nbFilms = new Map(); // personne -> nombre de films
   for (const { film, personne, role } of credits) {
     if (!idsFilms.has(film) || !idsPersonnes.has(personne)) continue;
-    if (!roles.has(personne)) roles.set(personne, new Map());
-    const filmo = roles.get(personne);
-    filmo.set(film, (filmo.get(film) ?? 0) | (1 << role));
+    const generique = generiques.get(film);
+    if (!generique.has(personne)) nbFilms.set(personne, (nbFilms.get(personne) ?? 0) + 1);
+    generique.set(personne, (generique.get(personne) ?? 0) | (1 << role));
   }
-  const gens = personnes.filter((p) => (roles.get(p.id)?.size ?? 0) >= 2).sort((a, b) => b.renom - a.renom);
-  const relies = new Set(gens.flatMap((p) => [...roles.get(p.id).keys()]));
-  const oeuvres = films.filter((f) => relies.has(f.id)).sort((a, b) => b.renom - a.renom);
-  const rang = new Map(oeuvres.map((f, i) => [f.id, i]));
+  const gens = personnes.filter((p) => nbFilms.get(p.id) >= 2).sort((a, b) => b.renom - a.renom);
+  const rang = new Map(gens.map((p, i) => [p.id, i]));
+  // À plat, dans l'ordre du générique : [personne, rôles, personne, rôles, …]
+  const generiqueDe = (f) => [...generiques.get(f.id)].filter(([p]) => rang.has(p)).flatMap(([p, masque]) => [rang.get(p), masque]);
+  const oeuvres = films.map((f) => ({ ...f, generique: generiqueDe(f) })).filter((f) => f.generique.length).sort((a, b) => b.renom - a.renom);
 
   const catalogue = {
     source,
     date: new Date().toISOString().slice(0, 10),
-    films: oeuvres.map((f) => [f.id, f.titre, f.annee, f.image ?? 0]),
-    // Filmographie à plat : [film, rôles, film, rôles, …]
-    personnes: gens.map((p) => [p.id, p.nom, p.image ?? 0, [...roles.get(p.id)].flatMap(([f, m]) => [rang.get(f), m])]),
+    films: oeuvres.map((f) => [f.id, f.titre, f.annee, f.image ?? 0, f.generique]),
+    personnes: gens.map((p) => [p.id, p.nom, p.image ?? 0]),
   };
   // Un script plutôt qu'un JSON : le jeu s'ouvre ainsi d'un double-clic, sans serveur.
   const texte = JSON.stringify(catalogue).replaceAll('<', '\\u003c').replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029');

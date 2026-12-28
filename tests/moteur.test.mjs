@@ -7,13 +7,15 @@ const M = globalThis.Moteur;
 
 // A —x— B —y— C, A —z— C' et un film isolé avec w :
 const mini = {
-  films: [['A', 'Alpha', 1990, 0], ['B', 'Bêta', 2005, 0], ['C', 'Gamma', 1995, 0], ['D', 'Delta', 1980, 0], ['E', 'Seul', 1999, 0]],
-  personnes: [
-    ['x', 'Xavier', 0, [0, 1, 1, 1]],
-    ['y', 'Yara', 0, [1, 3, 2, 1]],
-    ['z', 'Zoé', 0, [0, 1, 3, 2]],
-    ['v', 'Vic', 0, [3, 1, 2, 1]],
+  // Chaque film finit par son générique : [personne, rôles, …], du premier rôle au dernier
+  films: [
+    ['A', 'Alpha', 1990, 0, [2, 1, 0, 1]],
+    ['B', 'Bêta', 2005, 0, [0, 1, 1, 3]],
+    ['C', 'Gamma', 1995, 0, [1, 1, 3, 1]],
+    ['D', 'Delta', 1980, 0, [3, 1, 2, 2]],
+    ['E', 'Seul', 1999, 0, []],
   ],
+  personnes: [['x', 'Xavier', 0], ['y', 'Yara', 0], ['z', 'Zoé', 0], ['v', 'Vic', 0]],
 };
 const g = M.creerGraphe(mini);
 const [A, B, C, D, E] = [0, 1, 2, 3, 4];
@@ -71,6 +73,11 @@ test('rôles cumulés entre un film et une personne', () => {
   assert.deepEqual(M.rolesEntre(g, n('y'), C), ['jeu']);
 });
 
+test('les gens d’un film sortent dans l’ordre du générique, pas par célébrité', () => {
+  // Xavier est plus connu que Zoé, mais Zoé tient le premier rôle d'Alpha.
+  assert.deepEqual(M.creerPartie(g, { depart: A, cible: C }).choix(), [n('z'), n('x')]);
+});
+
 test('partie : coups, retour, liens refusés et victoire', () => {
   const p = M.creerPartie(g, { depart: A, cible: C });
   assert.equal(p.minimum, 4);
@@ -109,16 +116,26 @@ const vrai = M.creerGraphe(globalThis.CATALOGUE);
 const derniere = Math.max(...vrai.catalogue.films.map((f) => f[2]));
 
 test('catalogue : indices valides, aucune personne en impasse', () => {
-  for (const [, nom, , filmo] of vrai.catalogue.personnes) {
-    assert.ok(filmo.length >= 4, nom);
-    for (let k = 0; k < filmo.length; k += 2) assert.ok(filmo[k] >= 0 && filmo[k] < vrai.nbFilms && filmo[k + 1] > 0, nom);
+  const { films, personnes } = vrai.catalogue;
+  for (const [, titre, , , generique] of films) {
+    assert.ok(generique.length >= 2, titre);
+    for (let k = 0; k < generique.length; k += 2) assert.ok(personnes[generique[k]] && generique[k + 1] > 0, titre);
+    assert.equal(new Set(generique.filter((_, k) => k % 2 === 0)).size, generique.length / 2, `${titre} : personne en double`);
   }
+  personnes.forEach(([, nom], j) => assert.ok(vrai.voisins[vrai.nbFilms + j].length >= 2, nom));
 });
 
 test('un acteur connu garde les films où il arrive loin au générique', { skip: vrai.catalogue.source !== 'tmdb' }, () => {
   const [pratt, infinityWar, endgame] = ['p73457', 'f299536', 'f299534'].map((id) => vrai.parId.get(id));
   assert.equal(M.infos(vrai, pratt).nom, 'Chris Pratt');
   assert.ok(vrai.voisins[pratt].includes(infinityWar) && vrai.voisins[pratt].includes(endgame));
+});
+
+test('le vrai catalogue commence par les premiers rôles et finit par l’équipe', { skip: vrai.catalogue.source !== 'tmdb' }, () => {
+  const noms = (id) => vrai.voisins[vrai.parId.get(id)].map((p) => M.infos(vrai, p).nom);
+  assert.deepEqual(noms('f603').slice(0, 3), ['Keanu Reeves', 'Laurence Fishburne', 'Carrie-Anne Moss']); // Matrix
+  assert.equal(noms('f597')[0], 'Leonardo DiCaprio'); // Titanic
+  assert.equal(noms('f27205').at(-1), 'Hans Zimmer'); // Inception
 });
 
 for (const niveau of Object.keys(M.NIVEAUX)) {

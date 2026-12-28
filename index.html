@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..100,400..900&display=swap">
-  <link rel="stylesheet" href="src/style.css">
+  <link rel="stylesheet" href="src/style.css?v=4">
   <script>
     try { const t = localStorage.getItem('raccord:theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
   </script>
@@ -36,8 +36,9 @@
   <footer id="credits"></footer>
   <p class="annonce" id="annonce" role="status"></p>
   <noscript>Le jeu a besoin de JavaScript.</noscript>
-  <script src="data/catalogue.js"></script>
-  <script src="src/moteur.js"></script>
-  <script src="src/app.js"></script>
+  <!-- ?v= : à augmenter partout à chaque publication, sinon un navigateur peut mélanger anciens et nouveaux fichiers -->
+  <script src="data/catalogue.js?v=4"></script>
+  <script src="src/moteur.js?v=4"></script>
+  <script src="src/app.js?v=4"></script>
 </body>
 </html>

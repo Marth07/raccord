@@ -77,5 +77,6 @@ await ecrireCatalogue({
   source: 'wikidata',
   films: [...films].map(([id, f]) => ({ id, ...f })).filter((f) => !sansLibelle(f.titre)),
   personnes,
-  credits,
+  // Wikidata ne donne pas l'ordre du générique : les plus célèbres d'abord.
+  credits: credits.sort((a, b) => (renomDe.get(b.personne) ?? 0) - (renomDe.get(a.personne) ?? 0)),
 });

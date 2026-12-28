@@ -55,13 +55,14 @@ const fiches = await enParallele(ids, 12, async (id, i) => {
     personnes.set(p.id, { id: p.id, nom: p.name, image: p.profile_path, renom: p.popularity ?? 0 });
     credits.push({ film: id, personne: p.id, role });
   };
-  f.credits.cast.forEach((a, rang) => {
+  // Acteurs du premier rôle au dernier, puis réalisation, scénario et musique.
+  f.credits.cast.sort((a, b) => a.order - b.order).forEach((a, rang) => {
     if (/\b(self|lui-même|elle-même|archive)\b/i.test(a.character ?? '')) return;
     if (rang < TETES_AFFICHE) connus.add(a.id);
     ajouter(a, /\((voice|voix)\)/i.test(a.character ?? '') ? 4 : 0);
   });
-  for (const m of f.credits.crew) {
-    if (!Object.hasOwn(METIERS, m.job)) continue;
+  const equipe = f.credits.crew.filter((m) => Object.hasOwn(METIERS, m.job)).sort((a, b) => METIERS[a.job] - METIERS[b.job]);
+  for (const m of equipe) {
     connus.add(m.id);
     ajouter(m, METIERS[m.job]);
   }

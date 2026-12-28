@@ -5,18 +5,21 @@
 
   const ROLES = ['jeu', 'réalisation', 'scénario', 'musique', 'voix'];
 
-  /** Nœuds : 0..nbFilms-1 pour les films, puis les personnes. */
+  /**
+   * Nœuds : 0..nbFilms-1 pour les films, puis les personnes, chaque fois du plus connu au moins connu.
+   * Les voisins d'un film suivent l'ordre de son générique, ceux d'une personne vont du film le plus connu au moins connu.
+   */
   function creerGraphe(catalogue) {
     const { films, personnes } = catalogue;
     const nbFilms = films.length;
     const voisins = Array.from({ length: nbFilms + personnes.length }, () => []);
     const roles = new Map(); // "film:personne" -> masque
-    personnes.forEach(([, , , filmo], j) => {
-      const p = nbFilms + j;
-      for (let k = 0; k < filmo.length; k += 2) {
-        voisins[p].push(filmo[k]);
-        voisins[filmo[k]].push(p);
-        roles.set(filmo[k] * 1e6 + j, filmo[k + 1]);
+    films.forEach(([, , , , generique], f) => {
+      for (let k = 0; k < generique.length; k += 2) {
+        const p = nbFilms + generique[k];
+        voisins[f].push(p);
+        voisins[p].push(f);
+        roles.set(f * 1e6 + generique[k], generique[k + 1]);
       }
     });
     const parId = new Map();

@@ -398,6 +398,7 @@
       const visibles = () => {
         const q = M.normaliser(filtre.value);
         const choix = partie.choix().filter((n) => !q || ` ${M.normaliser(infos(n).nom)}`.includes(` ${q}`));
+        if (surFilm) return choix; // ordre du générique : premiers rôles d'abord
         if (tri === 'recents') choix.sort((a, b) => infos(b).annee - infos(a).annee);
         else if (tri === 'alphabet') choix.sort((a, b) => infos(a).nom.localeCompare(infos(b).nom, 'fr'));
         else choix.sort((a, b) => a - b);
@@ -458,12 +459,14 @@
     }
 
     function montrerCible() {
-      const gens = partie.cible;
+      const film = partie.cible;
+      // Les premiers rôles, puis l'équipe : elle arrive en fin de générique.
+      const horsJeu = (n) => M.rolesEntre(g, film, n).some((r) => r !== 'jeu' && r !== 'voix');
+      const gens = g.voisins[film].filter((n) => M.passe(g, partie.contrainte, film, n)).filter((n, i) => i < 20 || horsJeu(n));
       const boite = h('dialog', { class: 'generique', onclose: () => boite.remove(), onclick: (e) => { if (e.target === boite) boite.close(); } },
         h('div', {},
-          h('h2', {}, `Générique de ${infos(gens).nom}`),
-          h('ul', {}, g.voisins[gens].filter((n) => M.passe(g, partie.contrainte, gens, n)).sort((a, b) => a - b).slice(0, 24)
-            .map((n) => h('li', {}, h('b', {}, infos(n).nom), h('small', {}, M.rolesEntre(g, gens, n).join(', '))))),
+          h('h2', {}, `Générique de ${infos(film).nom}`),
+          h('ul', {}, gens.map((n) => h('li', {}, h('b', {}, infos(n).nom), h('small', {}, M.rolesEntre(g, film, n).join(', '))))),
           h('button', { class: 'bouton', type: 'button', onclick: () => boite.close() }, 'Fermer')));
       document.body.append(boite);
       boite.showModal();
